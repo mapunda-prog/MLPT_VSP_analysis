@@ -1,6 +1,7 @@
-# MLPT_VSP - Illumina VSP Panel Analysis Pipeline
+# MLPT_VSP_analysis - Illumina VSP Panel Analysis Pipeline
 
-End-to-end analysis of Illumina Viral Surveillance Panel (VSP) sequencing data:
+Analysis of samples sequenced by the Illumina VSP (Viral Surveillance Panel):
+an end-to-end pipeline from raw reads to a taxonomic/viral abundance report.
 
 ```
 raw paired-end fastq
@@ -117,7 +118,9 @@ can just be re-launched.
 
 ## Security note
 
-`scripts/16s_server.sh` (pre-existing, unrelated 16S/ampliseq workflow) had a
-plaintext SSH password committed to it - it has been redacted. Rotate that
-server password and switch to SSH key auth (`ssh-copy-id`). Never commit
-credentials; use a local, gitignored `config/secrets.env` if a script needs one.
+`scripts/16s_server.sh` (pre-existing, unrelated 16S/ampliseq notes with real
+server connection details) is intentionally untracked - see `.gitignore` -
+and stays local-only. It originally had a plaintext SSH password committed to
+an earlier local commit; that password should be rotated and SSH key auth
+used instead (`ssh-copy-id`). Never commit credentials; use a local,
+gitignored `config/secrets.env` if a script needs one.
