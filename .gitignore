@@ -1,0 +1,35 @@
+# OS
+.DS_Store
+
+# Nextflow
+.nextflow*
+work/
+singularity_cache/
+
+# Raw / intermediate sequencing data and pipeline outputs (large, regenerable)
+data/raw_fastq/*
+!data/raw_fastq/.gitkeep
+data/host_removed/*
+!data/host_removed/.gitkeep
+data/results/*
+!data/results/.gitkeep
+data/raw_samplesheet.csv
+data/taxprofiler_samplesheet.csv
+
+indexes/*
+!indexes/.gitkeep
+
+logs/*
+!logs/.gitkeep
+
+*.fastq.gz
+*.fq.gz
+
+# Real database paths / generated sheet (contains this server's absolute paths)
+databases/databases.csv
+
+# Secrets - never commit real credentials
+config/secrets.env
+
+# Local-only server notes with real hostnames/ports/usernames - never push
+scripts/16s_server.sh

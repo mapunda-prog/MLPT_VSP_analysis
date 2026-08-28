@@ -1,0 +1,4 @@
+tool,db_name,db_params,db_type,db_path
+kraken2,kraken2_std,,short,/PATH/TO/kraken2_db
+bracken,bracken_std,;-r 150,short,/PATH/TO/kraken2_db
+kaiju,kaiju_viral,,short,/PATH/TO/kaiju_viral_db
