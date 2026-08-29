@@ -92,6 +92,9 @@ else
 fi
 
 echo "==> Nextflow (installed to \$HOME/bin, no root needed)"
+# nf-core/taxprofiler 1.2.6 requires nf-schema>=2.5.1, which needs Nextflow >=25.04.0.
+# Nextflow does not auto-update itself, so re-run `nextflow self-update` after a
+# pipeline version bump if you hit a "Plugin ... requires Nextflow version" error.
 if ! command -v nextflow >/dev/null 2>&1; then
   eval "$(conda shell.bash hook)"
   conda activate "$VSP_CONDA_ENV"   # so `java` is on PATH for the installer
@@ -99,6 +102,7 @@ if ! command -v nextflow >/dev/null 2>&1; then
   chmod +x "$HOME/bin/nextflow"
 else
   echo "Nextflow already installed: $(nextflow -version 2>&1 | head -n 3)"
+  echo "    (run 'nextflow self-update' if this is older than 25.04.0)"
 fi
 
 chmod +x "${SCRIPT_DIR}"/*.sh
