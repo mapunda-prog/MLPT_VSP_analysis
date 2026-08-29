@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Compile per-sample Bracken and Kaiju results under a taxprofiler results dir
+into one long-format detections table: sample, tool, organism, taxon_id, reads,
+abundance_pct.
+
+Bracken per-sample files: <sample>_<sample>_<db>.bracken.tsv, columns
+    name, taxonomy_id, taxonomy_lvl, kraken_assigned_reads, added_reads,
+    new_est_reads, fraction_total_reads
+-> reads = new_est_reads, abundance_pct = fraction_total_reads * 100
+
+Kaiju per-sample files: <sample>_<sample>_<db>.kaijutable.txt, columns
+    file, percent, reads, taxon_id, taxon_name
+-> reads = reads, abundance_pct = percent
+   Rows with taxon_id "NA" (the "unclassified" / "cannot be assigned to a
+   (non-viral) species" placeholder rows) are not organism detections and
+   are skipped.
+
+Sample name is recovered from the repeated "<sample>_<sample>_" filename
+prefix that nf-core/taxprofiler produces (run_accession == sample in this
+project's samplesheet).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sys
+from pathlib import Path
+
+SAMPLE_PREFIX_RE = re.compile(r"^(.+?)_\1_")
+
+
+def sample_name_from_path(p: Path) -> str:
+    m = SAMPLE_PREFIX_RE.match(p.name)
+    if m:
+        return m.group(1)
+    return p.stem
+
+
+def read_bracken(path: Path, rows: list) -> None:
+    sample = sample_name_from_path(path)
+    with path.open() as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        needed = {"name", "taxonomy_id", "new_est_reads", "fraction_total_reads"}
+        if not needed.issubset(reader.fieldnames or []):
+            print(f"WARNING: unexpected columns in {path}, skipping", file=sys.stderr)
+            return
+        for row in reader:
+            rows.append({
+                "sample": sample,
+                "tool": "bracken",
+                "organism": row["name"],
+                "taxon_id": row["taxonomy_id"],
+                "reads": row["new_est_reads"],
+                "abundance_pct": f"{float(row['fraction_total_reads']) * 100:.6f}",
+            })
+
+
+def read_kaiju(path: Path, rows: list) -> None:
+    sample = sample_name_from_path(path)
+    with path.open() as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        needed = {"percent", "reads", "taxon_id", "taxon_name"}
+        if not needed.issubset(reader.fieldnames or []):
+            print(f"WARNING: unexpected columns in {path}, skipping", file=sys.stderr)
+            return
+        for row in reader:
+            if row["taxon_id"] == "NA":
+                continue  # "unclassified" / "cannot be assigned" placeholder rows
+            rows.append({
+                "sample": sample,
+                "tool": "kaiju",
+                "organism": row["taxon_name"],
+                "taxon_id": row["taxon_id"],
+                "reads": row["reads"],
+                "abundance_pct": f"{float(row['percent']):.6f}",
+            })
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--results-dir", required=True, help="taxprofiler --outdir to search recursively")
+    ap.add_argument("--out", required=True, help="Output compiled TSV path")
+    args = ap.parse_args()
+
+    results_dir = Path(args.results_dir)
+    rows: list = []
+
+    bracken_files = sorted(results_dir.rglob("*.bracken.tsv"))
+    for f in bracken_files:
+        read_bracken(f, rows)
+
+    kaiju_files = sorted(results_dir.rglob("*.kaijutable.txt"))
+    for f in kaiju_files:
+        read_kaiju(f, rows)
+
+    if not rows:
+        print(f"WARNING: no bracken/kaiju result files found under {results_dir}", file=sys.stderr)
+        return 0
+
+    rows.sort(key=lambda r: (r["sample"], r["tool"], -float(r["abundance_pct"])))
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", newline="") as fh:
+        writer = csv.DictWriter(
+            fh, fieldnames=["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"],
+            delimiter="\t",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+    print(f"Compiled {len(bracken_files)} bracken + {len(kaiju_files)} kaiju file(s) "
+          f"-> {len(rows)} detection rows -> {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

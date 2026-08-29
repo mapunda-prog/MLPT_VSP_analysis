@@ -6,6 +6,10 @@
 work/
 singularity_cache/
 
+# Local copies of pipeline results pulled down from the server for analysis
+# (large, regenerable - matches data/results/* below)
+VSP_server_*/
+
 # Raw / intermediate sequencing data and pipeline outputs (large, regenerable)
 data/raw_fastq/*
 !data/raw_fastq/.gitkeep
@@ -24,6 +28,9 @@ logs/*
 
 *.fastq.gz
 *.fq.gz
+*.txt
+*.html
+*.pdf
 
 # Real database paths / generated sheet (contains this server's absolute paths)
 databases/databases.csv
