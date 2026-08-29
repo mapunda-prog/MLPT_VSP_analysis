@@ -7,8 +7,16 @@ work/
 singularity_cache/
 
 # Local copies of pipeline results pulled down from the server for analysis
-# (large, regenerable - matches data/results/* below)
+# (large, regenerable - matches data/results/* below). Naming has varied
+# (VSP_server_<date>, server_run<n>_VSP, ...) - both directions covered.
 VSP_server_*/
+*_VSP/
+
+# Generated analysis reports/spreadsheets - contain real per-sample results,
+# regenerable from taxonimies/compiled_detections*.tsv, never committed.
+*.docx
+*.xlsx
+~$*
 
 # Raw / intermediate sequencing data and pipeline outputs (large, regenerable)
 data/raw_fastq/*
