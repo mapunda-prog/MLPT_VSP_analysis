@@ -81,16 +81,19 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--results-dir", required=True, help="taxprofiler --outdir to search recursively")
     ap.add_argument("--out", required=True, help="Output compiled TSV path")
+    ap.add_argument("--tools", default="bracken,kaiju",
+                     help="Comma-separated subset to compile: bracken, kaiju, or both (default: both)")
     args = ap.parse_args()
+    tools = {t.strip() for t in args.tools.split(",") if t.strip()}
 
     results_dir = Path(args.results_dir)
     rows: list = []
 
-    bracken_files = sorted(results_dir.rglob("*.bracken.tsv"))
+    bracken_files = sorted(results_dir.rglob("*.bracken.tsv")) if "bracken" in tools else []
     for f in bracken_files:
         read_bracken(f, rows)
 
-    kaiju_files = sorted(results_dir.rglob("*.kaijutable.txt"))
+    kaiju_files = sorted(results_dir.rglob("*.kaijutable.txt")) if "kaiju" in tools else []
     for f in kaiju_files:
         read_kaiju(f, rows)
 
@@ -105,7 +108,7 @@ def main() -> int:
     with out_path.open("w", newline="") as fh:
         writer = csv.DictWriter(
             fh, fieldnames=["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"],
-            delimiter="\t",
+            delimiter="\t", lineterminator="\n",
         )
         writer.writeheader()
         writer.writerows(rows)

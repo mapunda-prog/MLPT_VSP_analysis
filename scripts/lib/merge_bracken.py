@@ -50,7 +50,7 @@ def main() -> int:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", newline="") as fh:
-        writer = csv.writer(fh, delimiter="\t")
+        writer = csv.writer(fh, delimiter="\t", lineterminator="\n")
         writer.writerow(["taxon"] + samples)
         for taxon, sample_vals in sorted(abundance.items()):
             writer.writerow([taxon] + [sample_vals.get(s, "0") for s in samples])

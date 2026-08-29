@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Flag/exclude organism calls in a compiled detections table (see
+compile_detections.py) that don't clear the read-count baseline set by this
+run's negative control samples (e.g. extraction/no-template controls).
+
+For each (tool, organism) pair, the baseline is the max `reads` value seen
+for that pair among samples matching --control-pattern. A non-control row
+"clears" the baseline if its reads > baseline * --factor (default factor=1,
+i.e. it must strictly exceed whatever the dirtiest control showed for that
+organism). Organisms never seen in any control get baseline 0, so any read
+count clears them.
+
+Writes two outputs:
+  --out-annotated: every input row, plus is_control/control_baseline_reads/
+                   cleared_control columns (nothing dropped).
+  --out-confident: only non-control rows that cleared_control - the working
+                   set of detections defensible against background/carryover
+                   contamination.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sys
+from pathlib import Path
+
+REQUIRED_COLS = {"sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--in", dest="in_path", required=True, help="Input compiled detections TSV")
+    ap.add_argument("--out-annotated", required=True, help="Output TSV: all rows + control-baseline columns")
+    ap.add_argument("--out-confident", required=True,
+                     help="Output TSV: non-control rows that cleared the control baseline")
+    ap.add_argument("--control-pattern", required=True,
+                     help="Regex (re.search, case-insensitive) matched against `sample` to identify "
+                          "negative control samples, e.g. '^EXT' or '^(EXT|NTC|BLANK)'")
+    ap.add_argument("--factor", type=float, default=1.0,
+                     help="A call must have reads > control_baseline_reads * factor to clear (default 1.0)")
+    args = ap.parse_args()
+
+    control_re = re.compile(args.control_pattern, re.IGNORECASE)
+
+    in_path = Path(args.in_path)
+    with in_path.open() as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        if not REQUIRED_COLS.issubset(reader.fieldnames or []):
+            print(f"ERROR: {in_path} is missing expected columns {REQUIRED_COLS}", file=sys.stderr)
+            return 1
+        rows = list(reader)
+
+    for row in rows:
+        row["is_control"] = "true" if control_re.search(row["sample"]) else "false"
+        row["reads"] = int(row["reads"])
+
+    baseline: dict[tuple[str, str], int] = {}
+    for row in rows:
+        if row["is_control"] == "true":
+            key = (row["tool"], row["organism"])
+            baseline[key] = max(baseline.get(key, 0), row["reads"])
+
+    for row in rows:
+        key = (row["tool"], row["organism"])
+        row["control_baseline_reads"] = baseline.get(key, 0)
+        row["cleared_control"] = "true" if row["reads"] > row["control_baseline_reads"] * args.factor else "false"
+
+    fieldnames = ["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct",
+                  "is_control", "control_baseline_reads", "cleared_control"]
+
+    annotated_path = Path(args.out_annotated)
+    annotated_path.parent.mkdir(parents=True, exist_ok=True)
+    with annotated_path.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+    confident_rows = [r for r in rows if r["is_control"] == "false" and r["cleared_control"] == "true"]
+    confident_path = Path(args.out_confident)
+    confident_path.parent.mkdir(parents=True, exist_ok=True)
+    with confident_path.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(confident_rows)
+
+    n_controls = sum(1 for r in rows if r["is_control"] == "true")
+    n_noncontrol = len(rows) - n_controls
+    n_excluded = n_noncontrol - len(confident_rows)
+    print(f"{n_controls} control row(s) across samples matching /{args.control_pattern}/i "
+          f"defined baselines for {len(baseline)} (tool, organism) pair(s).")
+    print(f"{n_noncontrol} non-control call(s): {len(confident_rows)} cleared the control baseline, "
+          f"{n_excluded} did not (flagged in {annotated_path}, excluded from {confident_path}).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
