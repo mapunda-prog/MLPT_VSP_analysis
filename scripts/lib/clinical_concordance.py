@@ -2,15 +2,9 @@
 """Cross-validate sequencing-based (Bracken/Kaiju) organism detections against
 independent clinical PCR panel results (AFI/ARI Stata .dta metadata exports).
 
-Links samples via enrolment_id (metadata) <-> sample (sequencing), which
-differ in two known ways this script normalizes for:
-  1. Formatting: hyphens/case differ (e.g. "TBT-039" vs "TBT039").
-  2. A doubled-letter site code in sequencing IDs not present in metadata
-     (e.g. metadata "AIC" == sequencing "AICC").
-Matches are made on the trailing "<3 letters>-<digits>" site/number fragment
-of enrolment_id (e.g. "TBT-039" from "MLTP-DSM-TBT-039"), which is expected
-to appear (in one of the two normalized forms above) somewhere in exactly one
-sequencing sample name.
+Links samples via enrolment_id (metadata) <-> sample (sequencing) using
+id_linkage.build_matcher() - see that module for the two ID-format quirks
+it normalizes for.
 
 PATHOGEN_MAP below is a curated, hand-maintained mapping from each clinical
 result column to the organism-name substring(s) to look for in the
@@ -32,10 +26,11 @@ from __future__ import annotations
 
 import argparse
 import csv
-import re
 from pathlib import Path
 
 import pandas as pd
+
+from id_linkage import build_matcher
 
 # Aggregate/summary columns (whole-panel result, not a single organism) - never
 # compared 1:1 against a sequencing organism call.
@@ -95,33 +90,6 @@ def to_bool(label) -> bool | None:
     return None  # unrecognized label - treated as missing rather than guessed
 
 
-def norm(s: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", s.upper())
-
-
-def site_num(enrolment_id: str) -> str | None:
-    m = re.search(r"([A-Za-z]{3}-\d+)$", str(enrolment_id))
-    return m.group(1) if m else None
-
-
-def build_matcher(seq_samples: set[str]):
-    seq_norm = {norm(s): s for s in seq_samples}
-
-    def match(enrolment_id: str) -> str | None:
-        key = site_num(enrolment_id)
-        if not key:
-            return None
-        kn = norm(key)
-        hit = [orig for n, orig in seq_norm.items() if kn in n]
-        if hit:
-            return hit[0]
-        kn2 = re.sub(r"([A-Z])(\d)", r"\1\1\2", kn)  # metadata "AIC1" -> try "AICC1"
-        hit2 = [orig for n, orig in seq_norm.items() if kn2 in n]
-        return hit2[0] if hit2 else None
-
-    return match
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--metadata", nargs="+", required=True, help="One or more .dta metadata files (AFI/ARI)")
@@ -150,10 +118,19 @@ def main() -> int:
     for meta_path in args.metadata:
         df = pd.read_stata(meta_path, convert_categoricals=True)
         df["_seq_sample"] = df["enrolment_id"].map(matcher)
-        n_unmatched = df["_seq_sample"].isna().sum()
+        n_unmatched = (df["_seq_sample"].map(len) == 0).sum()
+        n_multi = (df["_seq_sample"].map(len) > 1).sum()
         if n_unmatched:
             print(f"WARNING: {n_unmatched}/{len(df)} enrolment_id(s) in {Path(meta_path).name} "
                   f"did not match any sequencing sample")
+        if n_multi:
+            print(f"NOTE: {n_multi}/{len(df)} enrolment_id(s) in {Path(meta_path).name} matched "
+                  f"more than one sequencing sample (e.g. multiple specimens per patient) - "
+                  f"each matched specimen is compared separately below")
+        # One row per (metadata record, matched sequencing sample) - explode() turns an
+        # empty-list cell into a single NaN row, preserving unmatched records for the
+        # n_unmatched accounting above rather than silently dropping them.
+        df = df.explode("_seq_sample")
 
         pathogen_cols = [c for c in df.columns
                           if c not in AGGREGATE_COLUMNS and c not in EXCLUDED_COLUMNS
@@ -167,7 +144,7 @@ def main() -> int:
             for _, row in df.iterrows():
                 seqid = row["_seq_sample"]
                 clinical = to_bool(row[col])
-                if seqid is None or clinical is None:
+                if pd.isna(seqid) or clinical is None:
                     continue
                 seqpos = seq_positive(seqid, terms)
                 if clinical and seqpos:
