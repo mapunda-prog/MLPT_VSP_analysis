@@ -39,6 +39,7 @@ figures/                   MultiQC report / plots (tracked in git)
 scripts/
   00_setup_server.sh       one-time server setup (Java, Nextflow, Apptainer, conda env)
   01_fetch_deacon_index.sh one-time: download the human depletion index
+  fetch_kaiju_viral_db.sh  one-time (optional): download Kaiju's prebuilt viral/RefSeq DB
   02_make_samplesheet_raw.sh
   03_run_deacon_host_removal.sh
   04_make_taxprofiler_samplesheet.sh
@@ -70,6 +71,13 @@ Then edit **config/project.env**:
 - `VSP_MAX_CPUS` / `VSP_MAX_MEMORY` -> this server's real capacity
 - `CONTAINER_PROFILE` -> `singularity` (default) or `docker`, whichever the setup script found available
 - `NXF_SINGULARITY_CACHEDIR` -> where Singularity images are cached (put on a large disk if shared with other pipelines, e.g. `/tank/.../singularity_cache` as used by the existing 16S workflow)
+
+No Kaiju viral database yet? Fetch Kaiju's official prebuilt one (built from
+NCBI RefSeq viral proteins, ~0.27GB) into `$KAIJU_VIRAL_DB`:
+
+```bash
+bash scripts/fetch_kaiju_viral_db.sh
+```
 
 Fetch the deacon human-depletion index once (~3.3GB):
 
