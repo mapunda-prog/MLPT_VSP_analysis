@@ -55,14 +55,20 @@ scripts/
 bash scripts/00_setup_server.sh
 ```
 
-Installs Java 17, Nextflow, Apptainer, Miniforge, and creates a `vsp-tools`
-conda env (deacon, fastp, multiqc, seqkit, samtools).
+Runs entirely in **user space** - installs Java 17, Nextflow, and a
+`vsp-tools` conda env (deacon, fastp, multiqc, seqkit, samtools) under
+`$HOME`, no sudo required. The one thing it can't install without root is a
+container runtime (Apptainer/Singularity/Docker); it detects whether one is
+already on `PATH` or available via `module load`, and prints next steps
+(ask your admin to install Apptainer, or use Docker if you're already in the
+`docker` group) if not. **taxprofiler will not run until that's resolved.**
 
 Then edit **config/project.env**:
 
 - `KRAKEN2_DB`, `BRACKEN_DB`, `KAIJU_VIRAL_DB` -> point at your existing databases
 - `BRACKEN_READ_LEN` -> your sequencing read length (Bracken needs this to match its build)
 - `VSP_MAX_CPUS` / `VSP_MAX_MEMORY` -> this server's real capacity
+- `CONTAINER_PROFILE` -> `singularity` (default) or `docker`, whichever the setup script found available
 - `NXF_SINGULARITY_CACHEDIR` -> where Singularity images are cached (put on a large disk if shared with other pipelines, e.g. `/tank/.../singularity_cache` as used by the existing 16S workflow)
 
 Fetch the deacon human-depletion index once (~3.3GB):

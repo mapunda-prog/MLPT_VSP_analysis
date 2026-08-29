@@ -29,7 +29,7 @@ nextflow run nf-core/taxprofiler \
   --input "$TAXPROFILER_SAMPLESHEET" \
   --databases "$DATABASE_SHEET" \
   --outdir "$RESULTS_DIR" \
-  -profile singularity \
+  -profile "$CONTAINER_PROFILE" \
   -c "${SCRIPT_DIR}/../config/nextflow_local.config" \
   --perform_shortread_qc \
   --run_kraken2 \

@@ -33,3 +33,4 @@ config/secrets.env
 
 # Local-only server notes with real hostnames/ports/usernames - never push
 scripts/16s_server.sh
+scripts/VSP_server.sh
