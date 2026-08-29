@@ -18,6 +18,10 @@ VSP_server_*/
 *.xlsx
 ~$*
 
+# Patient-level clinical metadata (PCR results, demographics) - never committed.
+metadata/
+*.dta
+
 # Raw / intermediate sequencing data and pipeline outputs (large, regenerable)
 data/raw_fastq/*
 !data/raw_fastq/.gitkeep

@@ -109,6 +109,10 @@ def main() -> int:
                      help="Organism name to feature in its own results subsection (default: dengue virus type 1)")
     ap.add_argument("--highlight-label", default="Dengue virus",
                      help="Human-readable label for the highlighted organism in section headings")
+    ap.add_argument("--concordance", default=None,
+                     help="Optional clinical_concordance.tsv (from scripts/lib/clinical_concordance.py) - "
+                          "adds a '5. Clinical Concordance' section comparing sequencing calls to "
+                          "independent clinical PCR panel results")
     args = ap.parse_args()
 
     # ---------- Dehosting stats ----------
@@ -325,6 +329,65 @@ def main() -> int:
         f"{Path(args.confident).name} (the filtered, confident set)."
     )
     note.runs[0].italic = True
+
+    # ===================== 5. Clinical Concordance =====================
+    if args.concordance:
+        with open(args.concordance) as f:
+            conc_rows = list(csv.DictReader(f, delimiter="\t"))
+
+        doc.add_heading("5. Clinical Concordance", level=1)
+        doc.add_paragraph(
+            "Sequencing-based detections were cross-checked against independent clinical PCR panel "
+            "results (AFI/ARI syndromic panels), linked by sample identifier. For each pathogen tested "
+            "clinically, samples were compared as true/false positive/negative against whether "
+            "sequencing produced a confident call for the corresponding organism. Many pathogens had "
+            "very few (sometimes only one) true clinical-positive cases in this cohort, so sensitivity "
+            "estimates for those rows (n compared shown per row) should be read as preliminary rather "
+            "than statistically robust."
+        )
+        add_table(doc, ["Panel", "Clinical target", "n compared", "TP", "FN", "FP", "TN",
+                         "Sensitivity", "Specificity", "Agreement"],
+                  [[r["panel"], r["clinical_column"], r["n_compared"], r["TP"], r["FN"], r["FP"], r["TN"],
+                    r["sensitivity"], r["specificity"], r["agreement"]] for r in conc_rows])
+
+        def pct(r, key):
+            v = r[key]
+            return float(v.rstrip("%")) if v != "n/a" else None
+
+        strong = [r for r in conc_rows if int(r["TP"]) > 0 and pct(r, "sensitivity") is not None
+                  and pct(r, "sensitivity") >= 75 and pct(r, "specificity") >= 80]
+        weak = [r for r in conc_rows if pct(r, "sensitivity") is not None and pct(r, "sensitivity") < 50]
+        suspicious_fp = [r for r in conc_rows if int(r["TP"]) == 0 and int(r["FP"]) >= 5]
+
+        if strong:
+            p = doc.add_paragraph()
+            p.add_run("Strong concordance: ").bold = True
+            p.add_run(", ".join(f"{r['clinical_column']} ({r['sensitivity']} sens / {r['specificity']} spec)"
+                                 for r in strong) + ".")
+        if weak:
+            p = doc.add_paragraph()
+            p.add_run("Limited sensitivity: ").bold = True
+            p.add_run(
+                ", ".join(f"{r['clinical_column']} ({r['sensitivity']})" for r in weak)
+                + " - likely reflects untargeted metagenomic sequencing's lower sensitivity than "
+                "targeted PCR for low-abundance/fastidious organisms, not necessarily a pipeline error."
+            )
+        if suspicious_fp:
+            p = doc.add_paragraph()
+            p.add_run("Elevated false-positive rate (no clinical true positives in this cohort, "
+                       "but sequencing called it repeatedly): ").bold = True
+            p.add_run(
+                ", ".join(f"{r['clinical_column']} ({r['FP']}/{r['n_compared']} samples)"
+                          for r in suspicious_fp)
+                + " - worth investigating for cross-reactivity or database noise before trusting "
+                "these specific calls."
+            )
+        note2 = doc.add_paragraph(
+            "Pathogen-to-organism-name mapping and the enrolment_id-to-sample linkage logic are in "
+            "scripts/lib/clinical_concordance.py - review PATHOGEN_MAP there (particularly the "
+            "abbreviated bacterial panel targets) against this study's actual codebook."
+        )
+        note2.runs[0].italic = True
 
     doc.save(args.out)
     print(f"Wrote {args.out}")
