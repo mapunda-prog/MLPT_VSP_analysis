@@ -8,6 +8,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../config/project.env"
+eval "$(conda shell.bash hook)" 2>/dev/null || true
+conda activate "$VSP_CONDA_ENV"   # so `java` resolves to the env's openjdk=17
 
 for f in "$TAXPROFILER_SAMPLESHEET" "$DATABASE_SHEET"; do
   if [ ! -s "$f" ]; then
