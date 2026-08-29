@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Aggregate taxprofiler outputs into human-friendly deliverables:
-#   - taxonimies/bracken_merged_abundance.tsv  (wide taxon x sample matrix)
-#   - taxonimies/compiled_detections.tsv       (long: sample, tool, organism, reads, abundance_pct)
-#   - figures/multiqc_report.html              (QC + classification summary)
+#   - taxonimies/bracken_merged_abundance.tsv       (wide taxon x sample matrix)
+#   - taxonimies/compiled_detections.tsv            (long: sample, tool, organism, reads, abundance_pct)
+#   - taxonimies/compiled_detections.annotated.tsv  (+ is_control/control_baseline_reads/cleared_control)
+#   - taxonimies/compiled_detections.confident.tsv  (non-control calls that cleared the control baseline)
+#   - figures/multiqc_report.html                   (QC + classification summary)
 
 set -euo pipefail
 
@@ -23,6 +25,14 @@ python3 "${SCRIPT_DIR}/lib/compile_detections.py" \
   --results-dir "$RESULTS_DIR" \
   --out "${TAXONOMIES_DIR}/compiled_detections.tsv"
 
+echo "==> Flagging calls against negative control background (pattern: ${NEGATIVE_CONTROL_PATTERN})"
+python3 "${SCRIPT_DIR}/lib/filter_negative_controls.py" \
+  --in "${TAXONOMIES_DIR}/compiled_detections.tsv" \
+  --out-annotated "${TAXONOMIES_DIR}/compiled_detections.annotated.tsv" \
+  --out-confident "${TAXONOMIES_DIR}/compiled_detections.confident.tsv" \
+  --control-pattern "$NEGATIVE_CONTROL_PATTERN" \
+  --factor "$NEGATIVE_CONTROL_FACTOR"
+
 echo "==> Running MultiQC over taxprofiler results"
 multiqc "$RESULTS_DIR" -o "${FIGURES_DIR}" -n multiqc_report --force || \
   echo "WARNING: multiqc failed or found nothing to summarize." >&2
@@ -30,5 +40,7 @@ multiqc "$RESULTS_DIR" -o "${FIGURES_DIR}" -n multiqc_report --force || \
 echo "==> Deacon host-removal stats: ${HOST_REMOVED_DIR}/deacon_summary.tsv"
 echo "==> Bracken abundance matrix: ${TAXONOMIES_DIR}/bracken_merged_abundance.tsv"
 echo "==> Compiled detections (Bracken+Kaiju): ${TAXONOMIES_DIR}/compiled_detections.tsv"
+echo "==> Detections + control-baseline flags: ${TAXONOMIES_DIR}/compiled_detections.annotated.tsv"
+echo "==> Confident (control-cleared) detections: ${TAXONOMIES_DIR}/compiled_detections.confident.tsv"
 echo "==> MultiQC report: ${FIGURES_DIR}/multiqc_report.html"
 echo "==> Raw per-tool outputs (Kraken2/Bracken/Kaiju reports): ${RESULTS_DIR}"
