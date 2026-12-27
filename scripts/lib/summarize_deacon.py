@@ -26,7 +26,21 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--indir", required=True, help="Directory containing *.deacon_summary.json files")
     ap.add_argument("--out", required=True, help="Output TSV path")
+    ap.add_argument("--run-manifest", default=None,
+                    help="Optional run manifest TSV (scripts/lib/link_run_fastqs.py). When "
+                         "given, only its samples are summarized - the host-removal directory "
+                         "accumulates across batches, so without it an earlier batch's "
+                         "per-sample stats are reported as part of this one.")
     args = ap.parse_args()
+
+    keep = None
+    if args.run_manifest:
+        with open(args.run_manifest) as fh:
+            reader = csv.DictReader(fh, delimiter="\t")
+            if "sample" not in (reader.fieldnames or []):
+                print(f"ERROR: {args.run_manifest} has no 'sample' column.", file=sys.stderr)
+                return 1
+            keep = {row["sample"] for row in reader}
 
     indir = Path(args.indir)
     files = sorted(indir.glob("*.deacon_summary.json"))
@@ -36,8 +50,12 @@ def main() -> int:
 
     rows = []
     all_keys = set()
+    skipped = 0
     for f in files:
         sample = f.name.removesuffix(".deacon_summary.json")
+        if keep is not None and sample not in keep:
+            skipped += 1
+            continue
         try:
             data = flatten(json.loads(f.read_text()))
         except json.JSONDecodeError as e:
@@ -56,6 +74,9 @@ def main() -> int:
         writer.writerows(rows)
 
     print(f"Wrote deacon summary for {len(rows)} sample(s) to {out_path}")
+    if skipped:
+        print(f"Skipped {skipped} sample(s) absent from the run manifest "
+              f"(an earlier batch's host-removal output in the same directory).")
     return 0
 
 

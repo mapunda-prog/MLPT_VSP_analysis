@@ -45,8 +45,12 @@ tail -n +2 "$RAW_SAMPLESHEET" | while IFS=, read -r sample fq1 fq2; do
     2>&1 | tee "${LOG_DIR}/${sample}.deacon.log"
 done
 
+MANIFEST_ARG=()
+[ -s "${RUN_MANIFEST:-}" ] && MANIFEST_ARG=(--run-manifest "$RUN_MANIFEST")
+
 python3 "${SCRIPT_DIR}/lib/summarize_deacon.py" \
   --indir "$HOST_REMOVED_DIR" \
+  "${MANIFEST_ARG[@]}" \
   --out "${HOST_REMOVED_DIR}/deacon_summary.tsv"
 
 echo "==> Host removal complete. Per-sample stats: ${HOST_REMOVED_DIR}/deacon_summary.tsv"

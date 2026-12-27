@@ -98,8 +98,16 @@ def main() -> int:
                           "(columns sample, run, ...). When given, a `run` column is added "
                           "to the output so one combined batch still records which "
                           "sequencing run each detection came from.")
+    ap.add_argument("--only-manifest-samples", action="store_true",
+                     help="Keep only samples listed in --run-manifest. Use this when the "
+                          "results directory also holds OTHER batches' output: without it, "
+                          "every sample ever processed into that directory lands in the "
+                          "table (with an empty run), silently mixing batches.")
     args = ap.parse_args()
     tools = {t.strip() for t in args.tools.split(",") if t.strip()}
+
+    if args.only_manifest_samples and not args.run_manifest:
+        ap.error("--only-manifest-samples requires --run-manifest")
 
     sample_run = load_run_manifest(Path(args.run_manifest)) if args.run_manifest else None
 
@@ -121,9 +129,20 @@ def main() -> int:
     fieldnames = ["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"]
     if sample_run is not None:
         missing = sorted({r["sample"] for r in rows} - sample_run.keys())
-        if missing:
+        if missing and args.only_manifest_samples:
+            before = len(rows)
+            rows = [r for r in rows if r["sample"] in sample_run]
+            print(f"Dropped {before - len(rows)} row(s) from {len(missing)} sample(s) absent "
+                  f"from the run manifest (other batches' results under the same directory): "
+                  f"{', '.join(missing)}")
+            if not rows:
+                print(f"ERROR: no rows left - no result file under {results_dir} belongs to "
+                      f"any sample in {args.run_manifest}.", file=sys.stderr)
+                return 1
+        elif missing:
             print(f"WARNING: {len(missing)} sample(s) in the results have no run recorded in "
-                  f"the manifest and get an empty `run` value: {', '.join(missing)}",
+                  f"the manifest and get an empty `run` value: {', '.join(missing)}. "
+                  f"If these belong to another batch, re-run with --only-manifest-samples.",
                   file=sys.stderr)
         for row in rows:
             row["run"] = sample_run.get(row["sample"], "")
