@@ -21,8 +21,16 @@ python3 "${SCRIPT_DIR}/lib/merge_bracken.py" \
   --out "${TAXONOMIES_DIR}/bracken_merged_abundance.tsv"
 
 echo "==> Compiling Bracken + Kaiju detections (sample, tool, organism, reads, abundance)"
+# When several sequencing runs were staged into one batch, the manifest written
+# by 01b_stage_run_fastqs.sh adds a `run` column to the detection tables.
+RUN_MANIFEST_ARG=()
+if [ -s "${RUN_MANIFEST:-}" ]; then
+  RUN_MANIFEST_ARG=(--run-manifest "$RUN_MANIFEST")
+  echo "    (adding run column from ${RUN_MANIFEST})"
+fi
 python3 "${SCRIPT_DIR}/lib/compile_detections.py" \
   --results-dir "$RESULTS_DIR" \
+  "${RUN_MANIFEST_ARG[@]}" \
   --out "${TAXONOMIES_DIR}/compiled_detections.tsv"
 
 echo "==> Flagging calls against negative control background (pattern: ${NEGATIVE_CONTROL_PATTERN})"

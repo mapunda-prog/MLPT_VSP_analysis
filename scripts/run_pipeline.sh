@@ -28,12 +28,13 @@ run_step() {
 }
 
 {
-  run_step "1/6 Build raw fastq samplesheet"        bash "${SCRIPT_DIR}/02_make_samplesheet_raw.sh"
-  run_step "2/6 Remove human reads with deacon"     bash "${SCRIPT_DIR}/03_run_deacon_host_removal.sh"
-  run_step "3/6 Build taxprofiler samplesheet"      bash "${SCRIPT_DIR}/04_make_taxprofiler_samplesheet.sh"
-  run_step "4/6 Build taxprofiler database sheet"   bash "${SCRIPT_DIR}/05_make_database_sheet.sh"
-  run_step "5/6 Run nf-core/taxprofiler"            bash "${SCRIPT_DIR}/06_run_taxprofiler.sh"
-  run_step "6/6 Summarize results"                  bash "${SCRIPT_DIR}/07_summarize_results.sh"
+  run_step "1/7 Stage sequencing runs into raw_fastq" bash "${SCRIPT_DIR}/01b_stage_run_fastqs.sh"
+  run_step "2/7 Build raw fastq samplesheet"        bash "${SCRIPT_DIR}/02_make_samplesheet_raw.sh"
+  run_step "3/7 Remove human reads with deacon"     bash "${SCRIPT_DIR}/03_run_deacon_host_removal.sh"
+  run_step "4/7 Build taxprofiler samplesheet"      bash "${SCRIPT_DIR}/04_make_taxprofiler_samplesheet.sh"
+  run_step "5/7 Build taxprofiler database sheet"   bash "${SCRIPT_DIR}/05_make_database_sheet.sh"
+  run_step "6/7 Run nf-core/taxprofiler"            bash "${SCRIPT_DIR}/06_run_taxprofiler.sh"
+  run_step "7/7 Summarize results"                  bash "${SCRIPT_DIR}/07_summarize_results.sh"
   echo ""
   echo "==> Pipeline complete. See ${TAXONOMIES_DIR} and ${FIGURES_DIR} for deliverables."
 } 2>&1 | tee "$RUN_LOG"

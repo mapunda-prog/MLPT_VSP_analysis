@@ -49,6 +49,9 @@ def main() -> int:
         if not REQUIRED_COLS.issubset(reader.fieldnames or []):
             print(f"ERROR: {in_path} is missing expected columns {REQUIRED_COLS}", file=sys.stderr)
             return 1
+        # Any extra input columns (e.g. `run` from compile_detections.py
+        # --run-manifest) are carried through to both outputs unchanged.
+        input_fieldnames = list(reader.fieldnames or [])
         rows = list(reader)
 
     for row in rows:
@@ -66,8 +69,8 @@ def main() -> int:
         row["control_baseline_reads"] = baseline.get(key, 0)
         row["cleared_control"] = "true" if row["reads"] > row["control_baseline_reads"] * args.factor else "false"
 
-    fieldnames = ["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct",
-                  "is_control", "control_baseline_reads", "cleared_control"]
+    added = ["is_control", "control_baseline_reads", "cleared_control"]
+    fieldnames = input_fieldnames + [c for c in added if c not in input_fieldnames]
 
     annotated_path = Path(args.out_annotated)
     annotated_path.parent.mkdir(parents=True, exist_ok=True)

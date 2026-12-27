@@ -40,6 +40,7 @@ scripts/
   00_setup_server.sh       one-time server setup (Java, Nextflow, Apptainer, conda env)
   01_fetch_deacon_index.sh one-time: download the human depletion index
   fetch_kaiju_viral_db.sh  one-time (optional): download Kaiju's prebuilt viral/RefSeq DB
+  01b_stage_run_fastqs.sh  per batch: symlink sequencer run folders into data/raw_fastq
   02_make_samplesheet_raw.sh
   03_run_deacon_host_removal.sh
   04_make_taxprofiler_samplesheet.sh
@@ -87,8 +88,20 @@ bash scripts/01_fetch_deacon_index.sh
 
 ## Running an analysis batch
 
-1. Drop paired-end fastq.gz files into `data/raw_fastq/` (common Illumina naming
-   conventions are auto-detected: `*_R1_001.fastq.gz`/`*_R2_001.fastq.gz`, `*_R1`/`*_R2`, `*_1`/`*_2`).
+1. Make the reads available in `data/raw_fastq/`, either way:
+
+   - **From a sequencer drop** (several run folders, each with a `Fastq/`
+     subdirectory): point `VSP_RUN_SOURCE_ROOT` / `VSP_RUN_DIR_GLOB` in
+     `config/project.env` at them and run `bash scripts/01b_stage_run_fastqs.sh`
+     (add `--dry-run` first to see what it would do). It symlinks every run's
+     reads into `data/raw_fastq/` as one batch, skips `Undetermined_S0_*`, and
+     writes `data/run_manifest.tsv` recording which run each sample came from -
+     that manifest is what puts the `run` column in the final detection tables.
+     `run_pipeline.sh` runs this step for you.
+   - **By hand**: drop paired-end fastq.gz files in yourself (common Illumina
+     naming conventions are auto-detected: `*_R1_001.fastq.gz`/`*_R2_001.fastq.gz`,
+     `*_R1`/`*_R2`, `*_1`/`*_2`), and leave `VSP_RUN_SOURCE_ROOT` empty.
+
 2. Run the whole pipeline:
 
 ```bash
@@ -98,6 +111,7 @@ bash scripts/run_pipeline.sh
 Or run steps individually (useful for re-running just one stage):
 
 ```bash
+bash scripts/01b_stage_run_fastqs.sh
 bash scripts/02_make_samplesheet_raw.sh
 bash scripts/03_run_deacon_host_removal.sh
 bash scripts/04_make_taxprofiler_samplesheet.sh
@@ -112,6 +126,10 @@ can just be re-launched.
 ## Outputs
 
 - `taxonimies/bracken_merged_abundance.tsv` - wide taxon x sample abundance matrix
+- `taxonimies/compiled_detections.tsv` - long format: sample, run, tool, organism, reads, abundance
+- `taxonimies/compiled_detections.annotated.tsv` - the same rows plus negative-control baseline flags
+- `taxonimies/compiled_detections.confident.tsv` - non-control calls that cleared the control baseline
+- `data/run_manifest.tsv` - sample -> sequencing run, and the source path of each fastq
 - `figures/multiqc_report.html` - aggregated QC + classification report
 - `data/host_removed/deacon_summary.tsv` - per-sample human-read removal stats
 - `data/results/` - full raw taxprofiler output (Kraken2/Bracken/Kaiju reports per sample)
@@ -126,9 +144,17 @@ can just be re-launched.
 - **Database sheet paths**: `db_path` in `databases/databases.csv` can point at
   either an extracted database directory or a `.tar.gz` archive - both are
   accepted by nf-core/taxprofiler.
-- **taxprofiler version**: unset by default (uses the pipeline's default
-  branch/latest release). Once you've validated a run, pin `TAXPROFILER_VERSION`
-  in `config/project.env` for reproducibility.
+- **taxprofiler version**: pinned to 1.2.6 in `config/project.env`. That release
+  needs Nextflow >= 25.04.0 (`nextflow self-update` if yours is older).
+- **Negative controls**: control-based background filtering only recognizes
+  samples whose names match `NEGATIVE_CONTROL_PATTERN` (default `^(EXT|NTC|BLANK)`).
+  If a batch names its controls differently, nothing is filtered and the
+  `confident` table is simply unfiltered - `01b_stage_run_fastqs.sh` prints which
+  staged samples matched, so check that line rather than assuming.
+- **Several runs in one batch**: all runs matching `VSP_RUN_DIR_GLOB` are
+  analysed together, with the run kept as a column. Note that the control
+  baseline is then pooled across runs: the dirtiest control in the batch sets
+  the bar for every sample. Stage one run at a time if you need per-run baselines.
 
 ## Security note
 

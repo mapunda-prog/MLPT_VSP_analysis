@@ -37,6 +37,16 @@ def sample_name_from_path(p: Path) -> str:
     return p.stem
 
 
+def load_run_manifest(path: Path) -> dict[str, str]:
+    """sample -> run, from the staging manifest written by link_run_fastqs.py."""
+    with path.open() as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        if not {"sample", "run"}.issubset(reader.fieldnames or []):
+            raise SystemExit(f"ERROR: {path} has no 'sample'/'run' columns - "
+                             f"is it the manifest from link_run_fastqs.py?")
+        return {row["sample"]: row["run"] for row in reader}
+
+
 def read_bracken(path: Path, rows: list) -> None:
     sample = sample_name_from_path(path)
     with path.open() as fh:
@@ -83,8 +93,15 @@ def main() -> int:
     ap.add_argument("--out", required=True, help="Output compiled TSV path")
     ap.add_argument("--tools", default="bracken,kaiju",
                      help="Comma-separated subset to compile: bracken, kaiju, or both (default: both)")
+    ap.add_argument("--run-manifest", default=None,
+                     help="Optional run manifest TSV from scripts/lib/link_run_fastqs.py "
+                          "(columns sample, run, ...). When given, a `run` column is added "
+                          "to the output so one combined batch still records which "
+                          "sequencing run each detection came from.")
     args = ap.parse_args()
     tools = {t.strip() for t in args.tools.split(",") if t.strip()}
+
+    sample_run = load_run_manifest(Path(args.run_manifest)) if args.run_manifest else None
 
     results_dir = Path(args.results_dir)
     rows: list = []
@@ -101,13 +118,24 @@ def main() -> int:
         print(f"WARNING: no bracken/kaiju result files found under {results_dir}", file=sys.stderr)
         return 0
 
+    fieldnames = ["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"]
+    if sample_run is not None:
+        missing = sorted({r["sample"] for r in rows} - sample_run.keys())
+        if missing:
+            print(f"WARNING: {len(missing)} sample(s) in the results have no run recorded in "
+                  f"the manifest and get an empty `run` value: {', '.join(missing)}",
+                  file=sys.stderr)
+        for row in rows:
+            row["run"] = sample_run.get(row["sample"], "")
+        fieldnames.insert(1, "run")
+
     rows.sort(key=lambda r: (r["sample"], r["tool"], -float(r["abundance_pct"])))
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", newline="") as fh:
         writer = csv.DictWriter(
-            fh, fieldnames=["sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"],
+            fh, fieldnames=fieldnames,
             delimiter="\t", lineterminator="\n",
         )
         writer.writeheader()

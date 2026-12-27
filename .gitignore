@@ -31,6 +31,8 @@ data/results/*
 !data/results/.gitkeep
 data/raw_samplesheet.csv
 data/taxprofiler_samplesheet.csv
+# Staging manifest - per-sample study IDs plus this server's absolute paths.
+data/run_manifest.tsv
 
 indexes/*
 !indexes/.gitkeep
