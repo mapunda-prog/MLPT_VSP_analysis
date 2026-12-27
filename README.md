@@ -129,6 +129,11 @@ can just be re-launched.
 - `taxonimies/compiled_detections.tsv` - long format: sample, run, tool, organism, reads, abundance
 - `taxonimies/compiled_detections.annotated.tsv` - the same rows plus negative-control baseline flags
 - `taxonimies/compiled_detections.confident.tsv` - non-control calls that cleared the control baseline
+- `taxonimies/dengue_serotypes.tsv` - one row per sample: dominant serotype, every
+  secondary serotype as a percentage of it, and a co-infection flag. A high-titre
+  dengue infection always yields some reads assigned to the other three serotypes,
+  so a secondary call is only treated as co-infection above
+  `DENGUE_COINFECTION_THRESHOLD` (default 10%) of the dominant's reads
 - `data/run_manifest.tsv` - sample -> sequencing run, and the source path of each fastq
 - `figures/multiqc_report.html` - aggregated QC + classification report
 - `data/host_removed/deacon_summary.tsv` - per-sample human-read removal stats

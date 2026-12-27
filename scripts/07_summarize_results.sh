@@ -4,6 +4,7 @@
 #   - taxonimies/compiled_detections.tsv            (long: sample, tool, organism, reads, abundance_pct)
 #   - taxonimies/compiled_detections.annotated.tsv  (+ is_control/control_baseline_reads/cleared_control)
 #   - taxonimies/compiled_detections.confident.tsv  (non-control calls that cleared the control baseline)
+#   - taxonimies/dengue_serotypes.tsv               (per sample: dominant serotype, secondary serotype ratios)
 #   - figures/multiqc_report.html                   (QC + classification summary)
 
 set -euo pipefail
@@ -64,6 +65,15 @@ python3 "${SCRIPT_DIR}/lib/filter_negative_controls.py" \
   --min-reads "$NEGATIVE_CONTROL_MIN_READS" \
   "${CROSS_TOOL_ARG[@]}" "${TAXONOMY_ARGS[@]}"
 
+echo "==> Resolving dengue serotypes per sample (co-infection threshold: ${DENGUE_COINFECTION_THRESHOLD} of dominant)"
+python3 "${SCRIPT_DIR}/lib/resolve_dengue_serotypes.py" \
+  --in "${TAXONOMIES_DIR}/compiled_detections.confident.tsv" \
+  --out "${TAXONOMIES_DIR}/dengue_serotypes.tsv" \
+  --tool "$DENGUE_SEROTYPE_TOOL" \
+  --threshold "$DENGUE_COINFECTION_THRESHOLD" \
+  "${RUN_MANIFEST_ARG[@]}" || \
+  echo "WARNING: serotype resolution failed or found no ${DENGUE_SEROTYPE_TOOL} calls." >&2
+
 echo "==> Running MultiQC over taxprofiler results"
 # Restrict MultiQC to this batch's files when a manifest exists, for the same
 # reason as above; fall back to the whole directory if the list can't be built.
@@ -85,5 +95,6 @@ echo "==> Bracken abundance matrix: ${TAXONOMIES_DIR}/bracken_merged_abundance.t
 echo "==> Compiled detections (Bracken+Kaiju): ${TAXONOMIES_DIR}/compiled_detections.tsv"
 echo "==> Detections + control-baseline flags: ${TAXONOMIES_DIR}/compiled_detections.annotated.tsv"
 echo "==> Confident (control-cleared) detections: ${TAXONOMIES_DIR}/compiled_detections.confident.tsv"
+echo "==> Per-sample dengue serotypes: ${TAXONOMIES_DIR}/dengue_serotypes.tsv"
 echo "==> MultiQC report: ${FIGURES_DIR}/multiqc_report.html"
 echo "==> Raw per-tool outputs (Kraken2/Bracken/Kaiju reports): ${RESULTS_DIR}"
