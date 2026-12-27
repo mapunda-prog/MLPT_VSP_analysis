@@ -39,6 +39,18 @@ def main() -> int:
                           "negative control samples, e.g. '^EXT' or '^(EXT|NTC|BLANK)'")
     ap.add_argument("--factor", type=float, default=1.0,
                      help="A call must have reads > control_baseline_reads * factor to clear (default 1.0)")
+    ap.add_argument("--min-reads", type=int, default=0,
+                     help="Additional absolute floor: a call must also have at least this many "
+                          "reads to be confident (default 0, i.e. no floor). Organisms absent "
+                          "from every control have a baseline of 0, so without a floor a "
+                          "single stray read counts as a detection.")
+    ap.add_argument("--cross-tool-baseline", action="store_true",
+                     help="Also hold each call against the baseline its TAXON reached in any "
+                          "tool, not just the same tool under the same organism name. Bracken "
+                          "and Kaiju name the same taxon differently (e.g. 'Lymphocryptovirus "
+                          "humangamma4' vs 'human gammaherpesvirus 4', both taxon 10376), so "
+                          "without this a contaminant seen by one tool in a control does not "
+                          "constrain the other tool's calls for it.")
     args = ap.parse_args()
 
     control_re = re.compile(args.control_pattern, re.IGNORECASE)
@@ -59,17 +71,28 @@ def main() -> int:
         row["reads"] = int(row["reads"])
 
     baseline: dict[tuple[str, str], int] = {}
+    taxon_baseline: dict[str, int] = {}
     for row in rows:
         if row["is_control"] == "true":
             key = (row["tool"], row["organism"])
             baseline[key] = max(baseline.get(key, 0), row["reads"])
+            taxon = row.get("taxon_id", "")
+            if taxon and taxon != "NA":
+                taxon_baseline[taxon] = max(taxon_baseline.get(taxon, 0), row["reads"])
 
     for row in rows:
         key = (row["tool"], row["organism"])
-        row["control_baseline_reads"] = baseline.get(key, 0)
-        row["cleared_control"] = "true" if row["reads"] > row["control_baseline_reads"] * args.factor else "false"
+        value = baseline.get(key, 0)
+        if args.cross_tool_baseline:
+            taxon = row.get("taxon_id", "")
+            if taxon and taxon != "NA":
+                value = max(value, taxon_baseline.get(taxon, 0))
+        row["control_baseline_reads"] = value
+        above_control = row["reads"] > row["control_baseline_reads"] * args.factor
+        row["meets_min_reads"] = "true" if row["reads"] >= args.min_reads else "false"
+        row["cleared_control"] = "true" if above_control and row["meets_min_reads"] == "true" else "false"
 
-    added = ["is_control", "control_baseline_reads", "cleared_control"]
+    added = ["is_control", "control_baseline_reads", "meets_min_reads", "cleared_control"]
     fieldnames = input_fieldnames + [c for c in added if c not in input_fieldnames]
 
     annotated_path = Path(args.out_annotated)
@@ -90,8 +113,15 @@ def main() -> int:
     n_controls = sum(1 for r in rows if r["is_control"] == "true")
     n_noncontrol = len(rows) - n_controls
     n_excluded = n_noncontrol - len(confident_rows)
+    n_below_floor = sum(1 for r in rows
+                        if r["is_control"] == "false" and r["meets_min_reads"] == "false")
     print(f"{n_controls} control row(s) across samples matching /{args.control_pattern}/i "
-          f"defined baselines for {len(baseline)} (tool, organism) pair(s).")
+          f"defined baselines for {len(baseline)} (tool, organism) pair(s)"
+          + (f" and {len(taxon_baseline)} taxon(s) across tools." if args.cross_tool_baseline
+             else "."))
+    if args.min_reads:
+        print(f"Read floor: {n_below_floor} non-control call(s) have fewer than "
+              f"{args.min_reads} reads and are excluded regardless of control baseline.")
     print(f"{n_noncontrol} non-control call(s): {len(confident_rows)} cleared the control baseline, "
           f"{n_excluded} did not (flagged in {annotated_path}, excluded from {confident_path}).")
     return 0

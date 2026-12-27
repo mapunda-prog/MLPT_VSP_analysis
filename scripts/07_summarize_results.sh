@@ -39,13 +39,17 @@ python3 "${SCRIPT_DIR}/lib/compile_detections.py" \
   "${RUN_MANIFEST_ARG[@]}" "${ONLY_BATCH_ARG[@]}" \
   --out "${TAXONOMIES_DIR}/compiled_detections.tsv"
 
-echo "==> Flagging calls against negative control background (pattern: ${NEGATIVE_CONTROL_PATTERN})"
+echo "==> Flagging calls against negative control background (pattern: ${NEGATIVE_CONTROL_PATTERN}, floor: ${NEGATIVE_CONTROL_MIN_READS} reads)"
+CROSS_TOOL_ARG=()
+[ "${NEGATIVE_CONTROL_CROSS_TOOL:-0}" = "1" ] && CROSS_TOOL_ARG=(--cross-tool-baseline)
 python3 "${SCRIPT_DIR}/lib/filter_negative_controls.py" \
   --in "${TAXONOMIES_DIR}/compiled_detections.tsv" \
   --out-annotated "${TAXONOMIES_DIR}/compiled_detections.annotated.tsv" \
   --out-confident "${TAXONOMIES_DIR}/compiled_detections.confident.tsv" \
   --control-pattern "$NEGATIVE_CONTROL_PATTERN" \
-  --factor "$NEGATIVE_CONTROL_FACTOR"
+  --factor "$NEGATIVE_CONTROL_FACTOR" \
+  --min-reads "$NEGATIVE_CONTROL_MIN_READS" \
+  "${CROSS_TOOL_ARG[@]}"
 
 echo "==> Running MultiQC over taxprofiler results"
 # Restrict MultiQC to this batch's files when a manifest exists, for the same
