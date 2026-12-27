@@ -28,6 +28,38 @@ from pathlib import Path
 REQUIRED_COLS = {"sample", "tool", "organism", "taxon_id", "reads", "abundance_pct"}
 
 
+def load_parents(path: str) -> dict[str, str]:
+    """taxon_id -> parent taxon_id, from an NCBI taxonomy nodes.dmp."""
+    parents: dict[str, str] = {}
+    with open(path) as fh:
+        for line in fh:
+            fields = line.split("\t|\t", 2)
+            if len(fields) < 2:
+                continue
+            child, parent = fields[0].strip(), fields[1].strip()
+            if child != parent:  # root is its own parent; don't loop on it
+                parents[child] = parent
+    if not parents:
+        raise SystemExit(f"ERROR: no taxonomy nodes parsed from {path} - is it an NCBI nodes.dmp?")
+    return parents
+
+
+def lineage(taxon: str, parents: dict[str, str]) -> list[str]:
+    """taxon and all its ancestors, nearest first. Tolerates ids absent from
+    this taxonomy (a database built against a different release) by returning
+    just the taxon itself."""
+    chain = [taxon]
+    seen = {taxon}
+    node = taxon
+    while node in parents:
+        node = parents[node]
+        if node in seen:  # malformed file; stop rather than spin
+            break
+        seen.add(node)
+        chain.append(node)
+    return chain
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--in", dest="in_path", required=True, help="Input compiled detections TSV")
@@ -44,6 +76,14 @@ def main() -> int:
                           "reads to be confident (default 0, i.e. no floor). Organisms absent "
                           "from every control have a baseline of 0, so without a floor a "
                           "single stray read counts as a detection.")
+    ap.add_argument("--taxonomy", action="append", default=[], metavar="TOOL=NODES.DMP",
+                     help="NCBI taxonomy nodes.dmp for a tool's database, e.g. "
+                          "'kaiju=/path/KAIJU_VIRAL_DB/nodes.dmp'. Repeatable. With it, a "
+                          "control's reads at ANY rank constrain every taxon beneath it: a "
+                          "control hit on the genus Lymphocryptovirus (532 reads) then rules "
+                          "on a sample's species-level EBV call, which it otherwise could not, "
+                          "because the two are different taxon ids. Each tool needs its own "
+                          "file - databases built at different times use different taxonomies.")
     ap.add_argument("--cross-tool-baseline", action="store_true",
                      help="Also hold each call against the baseline its TAXON reached in any "
                           "tool, not just the same tool under the same organism name. Bracken "
@@ -70,8 +110,17 @@ def main() -> int:
         row["is_control"] = "true" if control_re.search(row["sample"]) else "false"
         row["reads"] = int(row["reads"])
 
+    taxonomies: dict[str, dict[str, str]] = {}
+    for spec in args.taxonomy:
+        if "=" not in spec:
+            ap.error(f"--taxonomy expects TOOL=NODES.DMP, got {spec!r}")
+        tool, nodes_path = spec.split("=", 1)
+        taxonomies[tool] = load_parents(nodes_path)
+        print(f"Loaded {len(taxonomies[tool])} taxonomy nodes for '{tool}' from {nodes_path}")
+
     baseline: dict[tuple[str, str], int] = {}
-    taxon_baseline: dict[str, int] = {}
+    taxon_baseline: dict[str, int] = {}                 # taxon -> reads, any tool
+    tool_taxon_baseline: dict[tuple[str, str], int] = {}  # (tool, taxon) -> reads
     for row in rows:
         if row["is_control"] == "true":
             key = (row["tool"], row["organism"])
@@ -79,20 +128,39 @@ def main() -> int:
             taxon = row.get("taxon_id", "")
             if taxon and taxon != "NA":
                 taxon_baseline[taxon] = max(taxon_baseline.get(taxon, 0), row["reads"])
+                tt = (row["tool"], taxon)
+                tool_taxon_baseline[tt] = max(tool_taxon_baseline.get(tt, 0), row["reads"])
 
     for row in rows:
         key = (row["tool"], row["organism"])
         value = baseline.get(key, 0)
-        if args.cross_tool_baseline:
-            taxon = row.get("taxon_id", "")
-            if taxon and taxon != "NA":
-                value = max(value, taxon_baseline.get(taxon, 0))
+        basis = "same-tool-organism" if value else "none"
+        taxon = row.get("taxon_id", "")
+        has_taxon = bool(taxon) and taxon != "NA"
+
+        # A control's reads at any ancestor rank constrain this taxon too.
+        parents = taxonomies.get(row["tool"])
+        if parents is not None and has_taxon:
+            for ancestor in lineage(taxon, parents):
+                anc_reads = tool_taxon_baseline.get((row["tool"], ancestor), 0)
+                if anc_reads > value:
+                    value = anc_reads
+                    basis = ("same-tool-organism" if ancestor == taxon
+                             else f"control-ancestor-taxon:{ancestor}")
+
+        if args.cross_tool_baseline and has_taxon:
+            if taxon_baseline.get(taxon, 0) > value:
+                value = taxon_baseline[taxon]
+                basis = "cross-tool-taxon"
+
         row["control_baseline_reads"] = value
+        row["control_baseline_basis"] = basis
         above_control = row["reads"] > row["control_baseline_reads"] * args.factor
         row["meets_min_reads"] = "true" if row["reads"] >= args.min_reads else "false"
         row["cleared_control"] = "true" if above_control and row["meets_min_reads"] == "true" else "false"
 
-    added = ["is_control", "control_baseline_reads", "meets_min_reads", "cleared_control"]
+    added = ["is_control", "control_baseline_reads", "control_baseline_basis",
+             "meets_min_reads", "cleared_control"]
     fieldnames = input_fieldnames + [c for c in added if c not in input_fieldnames]
 
     annotated_path = Path(args.out_annotated)

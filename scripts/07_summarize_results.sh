@@ -42,6 +42,19 @@ python3 "${SCRIPT_DIR}/lib/compile_detections.py" \
 echo "==> Flagging calls against negative control background (pattern: ${NEGATIVE_CONTROL_PATTERN}, floor: ${NEGATIVE_CONTROL_MIN_READS} reads)"
 CROSS_TOOL_ARG=()
 [ "${NEGATIVE_CONTROL_CROSS_TOOL:-0}" = "1" ] && CROSS_TOOL_ARG=(--cross-tool-baseline)
+
+# Pass only the taxonomies that actually exist, so a missing nodes.dmp degrades
+# to the old name-based behaviour with a warning instead of failing the step.
+TAXONOMY_ARGS=()
+for spec in ${NEGATIVE_CONTROL_TAXONOMY:-}; do
+  nodes_path="${spec#*=}"
+  if [ -s "$nodes_path" ]; then
+    TAXONOMY_ARGS+=(--taxonomy "$spec")
+  else
+    echo "WARNING: no taxonomy file at ${nodes_path} - control hits at a higher rank than a" >&2
+    echo "         sample's call will not constrain it for '${spec%%=*}'." >&2
+  fi
+done
 python3 "${SCRIPT_DIR}/lib/filter_negative_controls.py" \
   --in "${TAXONOMIES_DIR}/compiled_detections.tsv" \
   --out-annotated "${TAXONOMIES_DIR}/compiled_detections.annotated.tsv" \
@@ -49,7 +62,7 @@ python3 "${SCRIPT_DIR}/lib/filter_negative_controls.py" \
   --control-pattern "$NEGATIVE_CONTROL_PATTERN" \
   --factor "$NEGATIVE_CONTROL_FACTOR" \
   --min-reads "$NEGATIVE_CONTROL_MIN_READS" \
-  "${CROSS_TOOL_ARG[@]}"
+  "${CROSS_TOOL_ARG[@]}" "${TAXONOMY_ARGS[@]}"
 
 echo "==> Running MultiQC over taxprofiler results"
 # Restrict MultiQC to this batch's files when a manifest exists, for the same
